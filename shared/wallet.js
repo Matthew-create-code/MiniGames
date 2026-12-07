@@ -62,4 +62,6 @@ mountLeaderboard:function(el,game){
 }
 };
 window.MG=MG;
+/* Every game that includes wallet.js also becomes an installable app. */
+try{var cs=document.currentScript;if(cs&&cs.src){var p=document.createElement('script');p.src=cs.src.replace('wallet.js','pwa.js');document.head.appendChild(p)}}catch(e){}
 })();
