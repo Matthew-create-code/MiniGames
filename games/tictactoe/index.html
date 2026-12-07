@@ -1,126 +1,249 @@
 <!doctype html>
-<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>
 <title>Tic Tac Toe - MiniGames</title>
+<meta name='theme-color' content='#2340E0'>
+<link rel='manifest' href='../../manifest.webmanifest'>
+<link rel='apple-touch-icon' href='../../icons/icon-192.png'>
 <link rel='stylesheet' href='../../shared/style.css'>
 <style>
-.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:360px;margin:12px auto}
-.cell{aspect-ratio:1;font-size:3rem;font-weight:700;background:#0f1220;border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:0}
-.cell.X{color:var(--x)}.cell.O{color:var(--o)}.cell.win{background:#24305a;border-color:var(--acc)}
-.status{text-align:center;font-size:1.1rem;min-height:1.6em;margin:6px 0}
-.hide{display:none}
-.pot{text-align:center}
+.players{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.pl{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:2px solid rgba(247,244,236,.4);border-radius:18px;transition:background .15s,color .15s}
+.pl.turn{background:var(--chalk);color:var(--ink);border-color:var(--chalk)}
+.pl .mk{width:30px;height:30px;flex:none}
+.pl .mk svg{width:100%;height:100%;display:block}
+.pl .mk .mx{stroke-width:15}.pl .mk .mo{stroke-width:15}
+.pl.turn .mx{stroke:var(--ink)}
+.pl.turn .mo{stroke:var(--gold-edge)}
+.pl .who{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.pl b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl small{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:600;opacity:.9}
+.pot{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:14px;font-weight:700}
+.board{position:relative;width:min(100%,380px);aspect-ratio:1;margin:10px auto 4px}
+.grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}
+.cell{position:relative;padding:9%;border-radius:20px}
+.cell svg{width:100%;height:100%;display:block;overflow:visible}
+.cell.empty:not([aria-disabled=true]):hover{background:rgba(255,255,255,.1)}
+.cell.dim{opacity:.3}
+.mx{fill:none;stroke:var(--chalk);stroke-width:13;stroke-linecap:round;stroke-dasharray:80}
+.mo{fill:none;stroke:var(--gold);stroke-width:13;stroke-dasharray:170}
+.mx.draw{--len:80}.mo.draw{--len:170}
+.draw{animation:draw .28s ease-out both}
+@keyframes draw{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
+.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.gl{stroke:var(--chalk);stroke-width:6;stroke-linecap:round}
+.wl{stroke:var(--coral);stroke-width:11;stroke-linecap:round;stroke-dasharray:500;animation:strike .4s .1s ease-out both}
+@keyframes strike{from{stroke-dashoffset:500}to{stroke-dashoffset:0}}
+.turnline{text-align:center;min-height:1.5em;font-weight:700}
+.result h2{font-size:1.9rem;margin-bottom:6px}
 </style></head><body><div class='wrap'>
-<p><a href='../../index.html'>&larr; All games</a></p>
+<a class='back' href='../../index.html'>All games</a>
 <h1>Tic Tac Toe</h1>
-<p class='muted'>Bet coins, win coins. Beat a bot or a friend on the same device.</p>
 
-<div id='setup' class='card'>
-  <div class='seg'><button id='m-bot' class='on'>vs Bot</button><button id='m-pvp'>vs Player</button></div>
-  <label>Player 1 (X) <span id='b1' class='coins'></span></label>
-  <input id='p1' maxlength='16' placeholder='Your name'>
-  <div id='p2box' class='hide'>
-    <label>Player 2 (O) <span id='b2' class='coins'></span></label>
-    <input id='p2' maxlength='16' placeholder='Friend name'>
+<section id='setup' class='panel'>
+  <div class='seg'>
+    <button type='button' id='m-bot' class='on'>Play the bot</button>
+    <button type='button' id='m-pvp'>Play a friend</button>
+  </div>
+  <label for='p1'><span id='l1'>Your name</span><span id='b1' class='bal'></span></label>
+  <input id='p1' maxlength='16' autocomplete='nickname' placeholder='Name'>
+  <div id='p2box' hidden>
+    <label for='p2'><span>Player 2 plays O</span><span id='b2' class='bal'></span></label>
+    <input id='p2' maxlength='16' placeholder='Name'>
   </div>
   <div id='diffbox'>
-    <label>Bot difficulty</label>
-    <select id='diff'><option value='easy'>Easy (random)</option><option value='medium' selected>Medium (blocks and wins)</option><option value='hard'>Hard (unbeatable)</option></select>
+    <label>Bot level</label>
+    <div class='seg'>
+      <button type='button' id='d-easy'>Easy</button>
+      <button type='button' id='d-medium' class='on'>Medium</button>
+      <button type='button' id='d-hard'>Hard</button>
+    </div>
+    <p id='dhint' class='note muted'></p>
   </div>
-  <label>Bet (coins each, paid by the loser)</label>
-  <input id='bet' type='number' min='1' step='1' value='10'>
-  <p id='err' class='err'></p>
-  <div class='row'><button id='start'>Place bet and play</button><button id='rescue' class='ghost hide'>Claim 50 rescue coins</button></div>
-</div>
+  <label>Bet</label>
+  <div id='chips' class='chips'></div>
+  <p id='betnote' class='note muted'></p>
+  <p id='err' class='err' role='alert'></p>
+  <div class='actions'><button type='button' id='start' class='btn'>Play</button></div>
+  <div class='actions'><button type='button' id='rescue' class='btn alt' hidden>Claim 50 free coins</button></div>
+</section>
 
-<div id='game' class='card hide'>
-  <div id='pot' class='pot coins'></div>
-  <div id='status' class='status'></div>
-  <div id='board' class='board'></div>
-  <div id='after' class='row hide'><button id='again'>Rematch (same bet)</button><button id='back' class='ghost'>Change setup</button></div>
-</div>
+<section id='game' hidden>
+  <div id='players' class='players'></div>
+  <p id='pot' class='pot'></p>
+  <div class='board'>
+    <div id='grid' class='grid'></div>
+    <svg id='overlay' class='overlay' viewBox='0 0 300 300' aria-hidden='true'></svg>
+  </div>
+  <p id='turnline' class='turnline' aria-live='polite'></p>
+  <section id='result' class='panel result' hidden>
+    <h2 id='rtitle'></h2>
+    <p id='rsub' class='muted'></p>
+    <div class='actions'>
+      <button type='button' id='again' class='btn'>Play again</button>
+      <button type='button' id='back' class='btn alt'>Change bet</button>
+    </div>
+  </section>
+</section>
 
-<div class='card'><h3 style='margin-top:0'>Leaderboard</h3><div id='lb'></div></div>
+<section class='panel'><h2>Leaderboard</h2><div id='lb'></div></section>
 </div>
 <script src='../../shared/wallet.js'></script>
 <script>
 var GAME='tictactoe';
 var $=function(id){return document.getElementById(id)};
+var NS='http://www.w3.org/2000/svg';
 var LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-var mode='bot',cfg=null,board=[],turn='X',over=false,locked=false;
+var CHIPS=[5,10,25,50,100];
+var HINTS={easy:'Plays random moves.',medium:'Blocks you and takes any win it sees.',hard:'Never loses. A draw is the best you can do.'};
+var mode='bot',diff='medium',bet=10;
+var cfg=null,board=[],turn='X',over=false,locked=false,last=-1,winl=null;
 
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function svgEl(tag,attrs){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);return e}
+function coin(){return el('i','coin')}
+function mark(sym,fresh){
+  var s=svgEl('svg',{viewBox:'0 0 100 100','aria-hidden':'true'});
+  if(sym==='X')s.appendChild(svgEl('path',{d:'M24 24L76 76M76 24L24 76','class':'mx'+(fresh?' draw':'')}));
+  else s.appendChild(svgEl('circle',{cx:'50',cy:'50',r:'27','class':'mo'+(fresh?' draw':'')}));
+  return s
+}
+function show(w){$('setup').hidden=w!=='setup';$('game').hidden=w!=='game'}
+
+/* ---- Setup ---- */
+function names(){var a=MG.clean($('p1').value),b=MG.clean($('p2').value);return mode==='pvp'?[a,b]:[a]}
+function minBal(){
+  var n=names().filter(Boolean);
+  if(!n.length)return MG.START;
+  return Math.min.apply(null,n.map(function(x){return MG.coins(x)}))
+}
+function setBal(node,name){node.innerHTML='';if(!name)return;node.appendChild(coin());node.appendChild(document.createTextNode(String(MG.coins(name))))}
 function setMode(m){
   mode=m;
   $('m-bot').className=m==='bot'?'on':'';$('m-pvp').className=m==='pvp'?'on':'';
-  $('p2box').className=m==='pvp'?'':'hide';$('diffbox').className=m==='bot'?'':'hide';
-  bal()
+  $('p2box').hidden=m!=='pvp';$('diffbox').hidden=m!=='bot';
+  $('l1').textContent=m==='bot'?'Your name':'Player 1 plays X';
+  refresh()
 }
-function bal(){
-  var a=MG.clean($('p1').value),b=MG.clean($('p2').value);
-  $('b1').textContent=a?'('+MG.coins(a)+' coins)':'';
-  $('b2').textContent=b?'('+MG.coins(b)+' coins)':''
+function setDiff(d){
+  diff=d;
+  ['easy','medium','hard'].forEach(function(k){$('d-'+k).className=k===d?'on':''});
+  $('dhint').textContent=HINTS[d]
 }
-$('m-bot').onclick=function(){setMode('bot')};
-$('m-pvp').onclick=function(){setMode('pvp')};
-$('p1').oninput=bal;$('p2').oninput=bal;
-try{var last=localStorage.getItem('minigames.lastname');if(last)$('p1').value=last}catch(e){}
-bal();
-
-function botName(){return 'Bot ('+cfg.diff+')'}
-function nameOf(s){return s==='X'?cfg.p1:(cfg.mode==='bot'?botName():cfg.p2)}
-
-/* Check names and balances; both sides must be able to cover the bet. */
+function refresh(){
+  setBal($('b1'),MG.clean($('p1').value));
+  setBal($('b2'),mode==='pvp'?MG.clean($('p2').value):'');
+  var m=minBal(),c=CHIPS.filter(function(v){return v<=m});
+  if(!c.length&&m>=1)c=[m];
+  if(c.length&&c.indexOf(bet)<0){bet=c.filter(function(v){return v<=bet}).pop()||c[0]}
+  var box=$('chips');box.innerHTML='';
+  c.forEach(function(v){
+    var bt=el('button','chip c'+v+(v===bet?' on':''),String(v));
+    bt.type='button';
+    bt.setAttribute('aria-pressed',v===bet?'true':'false');
+    bt.setAttribute('aria-label',v+' coins');
+    bt.onclick=function(){bet=v;refresh()};
+    box.appendChild(bt)
+  });
+  var broke=m<1;
+  $('rescue').hidden=!broke;
+  $('start').disabled=broke||!c.length;
+  $('start').textContent=broke?'Out of coins':'Play for '+bet+' coins';
+  $('betnote').textContent=broke?'':'Winner takes '+(bet*2)+' coins. A draw returns the bet.'
+}
+function readCfg(){return {mode:mode,p1:MG.clean($('p1').value),p2:MG.clean($('p2').value),bet:bet,diff:diff}}
 function check(c){
-  var err=$('err');err.textContent='';$('rescue').className='ghost hide';
-  if(!c.p1||(c.mode==='pvp'&&!c.p2)){err.textContent='Enter player name(s).';return false}
+  var err=$('err');err.textContent='';
+  if(!c.p1||(c.mode==='pvp'&&!c.p2)){err.textContent=c.mode==='pvp'?'Both players need a name.':'Enter your name to play.';return false}
   if(c.mode==='pvp'&&c.p1.toLowerCase()===c.p2.toLowerCase()){err.textContent='Players need different names.';return false}
-  if(!(c.bet>=1)){err.textContent='Bet at least 1 coin.';return false}
-  var names=c.mode==='pvp'?[c.p1,c.p2]:[c.p1];
-  for(var i=0;i<names.length;i++){
-    var n=names[i],have=MG.get(n).coins;
-    if(have<c.bet){
-      err.textContent=n+' has '+have+' coins, which is less than the bet.';
-      if(have<1){$('rescue').className='ghost';$('rescue').dataset.name=n}
-      return false
-    }
+  var ns=c.mode==='pvp'?[c.p1,c.p2]:[c.p1];
+  for(var i=0;i<ns.length;i++){
+    if(MG.get(ns[i]).coins<c.bet){err.textContent=ns[i]+' has '+MG.coins(ns[i])+' coins, which is less than the bet.';return false}
   }
   return true
 }
-function readCfg(){
-  return {mode:mode,p1:MG.clean($('p1').value),p2:MG.clean($('p2').value),bet:Math.floor(Number($('bet').value)),diff:$('diff').value}
-}
+$('m-bot').onclick=function(){setMode('bot')};
+$('m-pvp').onclick=function(){setMode('pvp')};
+['easy','medium','hard'].forEach(function(k){$('d-'+k).onclick=function(){setDiff(k)}});
+$('p1').oninput=refresh;$('p2').oninput=refresh;
+$('rescue').onclick=function(){
+  var n=names().filter(Boolean).filter(function(x){return MG.coins(x)<1})[0];
+  if(n)MG.rescue(n);
+  refresh()
+};
 $('start').onclick=function(){
   var c=readCfg();
   if(!check(c))return;
   try{localStorage.setItem('minigames.lastname',c.p1)}catch(e){}
   cfg=c;begin()
 };
-$('rescue').onclick=function(){MG.rescue($('rescue').dataset.name);$('err').textContent='';$('rescue').className='ghost hide';bal()};
 $('again').onclick=function(){
-  if(!check(cfg)){$('game').className='card hide';$('setup').className='card';bal();return}
+  if(!check(cfg)){show('setup');refresh();return}
   begin()
 };
-$('back').onclick=function(){$('game').className='card hide';$('setup').className='card';bal()};
+$('back').onclick=function(){show('setup');refresh()};
+try{var lastName=localStorage.getItem('minigames.lastname');if(lastName)$('p1').value=lastName}catch(e){}
+setDiff('medium');setMode('bot');
 
+/* ---- Game ---- */
+function nameOf(s){return s==='X'?cfg.p1:(cfg.mode==='bot'?'Bot':cfg.p2)}
+function subOf(s){
+  if(cfg.mode==='bot'&&s==='O')return null;
+  return String(MG.coins(nameOf(s)))
+}
 function begin(){
-  board=['','','','','','','','',''];turn='X';over=false;locked=false;
-  $('setup').className='card hide';$('game').className='card';$('after').className='row hide';
-  $('pot').textContent='Pot: '+(cfg.bet*2)+' coins ('+cfg.bet+' each)';
-  render(null)
+  var ns=cfg.mode==='pvp'?[cfg.p1,cfg.p2]:[cfg.p1];
+  ns.forEach(function(n){MG.stake(GAME,n,cfg.bet)});
+  board=['','','','','','','','',''];turn='X';over=false;locked=false;last=-1;winl=null;
+  show('game');$('result').hidden=true;
+  var pot=$('pot');pot.innerHTML='';pot.appendChild(coin());pot.appendChild(document.createTextNode('Winner takes '+(cfg.bet*2)+' coins'));
+  render();window.scrollTo(0,0)
+}
+function renderPlayers(){
+  var box=$('players');box.innerHTML='';
+  ['X','O'].forEach(function(s){
+    var d=el('div','pl'+(!over&&turn===s?' turn':''));
+    var m=el('span','mk');m.appendChild(mark(s,false));
+    var w=el('span','who');w.appendChild(el('b','',nameOf(s)));
+    var sm=el('small');
+    var sub=subOf(s);
+    if(sub===null){sm.textContent=diff.charAt(0).toUpperCase()+diff.slice(1)+' level'}
+    else{sm.appendChild(coin());sm.appendChild(document.createTextNode(sub))}
+    w.appendChild(sm);d.appendChild(m);d.appendChild(w);box.appendChild(d)
+  })
+}
+function renderGrid(){
+  var g=$('grid');g.innerHTML='';
+  for(var i=0;i<9;i++){(function(i){
+    var v=board[i];
+    var b=el('button','cell'+(v?' filled':' empty')+(winl&&winl.indexOf(i)<0?' dim':''));
+    b.type='button';
+    b.setAttribute('aria-label','Row '+(Math.floor(i/3)+1)+', column '+(i%3+1)+', '+(v||'empty'));
+    if(over||locked||v||(cfg.mode==='bot'&&turn!=='X'))b.setAttribute('aria-disabled','true');
+    if(v)b.appendChild(mark(v,i===last));
+    b.onclick=function(){click(i)};
+    g.appendChild(b)
+  })(i)}
+}
+function ctr(i){return [50+100*(i%3),50+100*Math.floor(i/3)]}
+function renderOverlay(){
+  var o=$('overlay');o.innerHTML='';
+  [100,200].forEach(function(p){
+    o.appendChild(svgEl('line',{x1:p,y1:14,x2:p,y2:286,'class':'gl'}));
+    o.appendChild(svgEl('line',{x1:14,y1:p,x2:286,y2:p,'class':'gl'}))
+  });
+  if(winl){
+    var a=ctr(winl[0]),b=ctr(winl[2]),dx=b[0]-a[0],dy=b[1]-a[1],n=Math.sqrt(dx*dx+dy*dy);
+    o.appendChild(svgEl('line',{x1:a[0]-dx/n*20,y1:a[1]-dy/n*20,x2:b[0]+dx/n*20,y2:b[1]+dy/n*20,'class':'wl'}))
+  }
+}
+function render(){
+  renderPlayers();renderGrid();renderOverlay();
+  $('turnline').textContent=over?'':(cfg.mode==='bot'?(turn==='X'?'Your move':'Bot is thinking'):nameOf(turn)+' to move')
 }
 function winLine(b){
   for(var i=0;i<LINES.length;i++){var l=LINES[i];if(b[l[0]]&&b[l[0]]===b[l[1]]&&b[l[0]]===b[l[2]])return l}
   return null
-}
-function render(line){
-  var el=$('board');el.innerHTML='';
-  board.forEach(function(v,i){
-    var b=document.createElement('button');
-    b.className='cell '+v+(line&&line.indexOf(i)>=0?' win':'');
-    b.textContent=v;
-    b.onclick=function(){click(i)};
-    el.appendChild(b)
-  });
-  if(!over)$('status').textContent=nameOf(turn)+' ('+turn+') to move'
 }
 function click(i){
   if(over||locked||board[i])return;
@@ -128,13 +251,13 @@ function click(i){
   play(i)
 }
 function play(i){
-  board[i]=turn;
+  board[i]=turn;last=i;
   var l=winLine(board);
   if(l){finish(turn,l);return}
   if(board.every(Boolean)){finish(null,null);return}
   turn=turn==='X'?'O':'X';
-  render(null);
-  if(cfg.mode==='bot'&&turn==='O'){locked=true;setTimeout(botMove,450)}
+  render();
+  if(cfg.mode==='bot'&&turn==='O'){locked=true;setTimeout(botMove,500)}
 }
 
 /* ---- Bot ---- */
@@ -180,25 +303,28 @@ function botMove(){
 
 /* ---- Result, coins and leaderboard ---- */
 function finish(w,line){
-  over=true;render(line);
-  var msg;
+  over=true;winl=line;render();
+  var b=cfg.bet,title,sub;
   if(cfg.mode==='bot'){
     var r=w==='X'?'win':w==='O'?'loss':'draw';
-    MG.settle(GAME,cfg.p1,r,cfg.bet);
-    msg=r==='win'?'You win! +'+cfg.bet+' coins':r==='loss'?'You lost. -'+cfg.bet+' coins':'Draw. Bet refunded.'
+    MG.settle(GAME,cfg.p1,r,b);
+    title=r==='win'?'You won '+b+' coins':r==='loss'?'You lost '+b+' coins':'Draw';
+    sub=(r==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins(cfg.p1)+' coins.'
   }else if(w){
     var win=nameOf(w),lose=nameOf(w==='X'?'O':'X');
-    MG.settle(GAME,win,'win',cfg.bet);MG.settle(GAME,lose,'loss',cfg.bet);
-    msg=win+' wins! +'+cfg.bet+' coins ('+lose+' pays '+cfg.bet+')'
+    MG.settle(GAME,win,'win',b);MG.settle(GAME,lose,'loss',b);
+    title=win+' won '+b+' coins';
+    sub=lose+' lost '+b+'. Balances: '+cfg.p1+' '+MG.coins(cfg.p1)+', '+cfg.p2+' '+MG.coins(cfg.p2)+'.'
   }else{
-    MG.settle(GAME,cfg.p1,'draw',cfg.bet);MG.settle(GAME,cfg.p2,'draw',cfg.bet);
-    msg='Draw. Bets refunded.'
+    MG.settle(GAME,cfg.p1,'draw',b);MG.settle(GAME,cfg.p2,'draw',b);
+    title='Draw';sub='Both bets came back.'
   }
-  var bal1=MG.coins(cfg.p1);
-  msg+=cfg.mode==='bot'?'  Balance: '+bal1+' coins':'  Balances: '+cfg.p1+' '+bal1+' / '+cfg.p2+' '+MG.coins(cfg.p2);
-  $('status').textContent=msg;
-  $('after').className='row';
-  $('lb').redraw()
+  $('rtitle').textContent=title;$('rsub').textContent=sub;
+  $('again').textContent='Play again for '+b+' coins';
+  $('result').hidden=false;
+  renderPlayers();
+  $('lb').redraw();
+  try{$('result').scrollIntoView({behavior:'smooth',block:'nearest'})}catch(e){}
 }
 MG.mountLeaderboard($('lb'),GAME);
 </script></body></html>
