@@ -4,7 +4,8 @@ var s=document.currentScript,base=s&&s.src?s.src.replace('shared/pwa.js',''):'./
 function add(tag,attrs){var e=document.createElement(tag);for(var k in attrs)e.setAttribute(k,attrs[k]);document.head.appendChild(e)}
 if(!document.querySelector('link[rel=manifest]'))add('link',{rel:'manifest',href:base+'manifest.webmanifest'});
 if(!document.querySelector('meta[name=theme-color]'))add('meta',{name:'theme-color',content:'#2340E0'});
-if(!document.querySelector('link[rel=apple-touch-icon]'))add('link',{rel:'apple-touch-icon',href:base+'icons/icon-192.png'});
+if(!document.querySelector('link[rel=apple-touch-icon]'))add('link',{rel:'apple-touch-icon',href:base+'icons/apple-touch.jpg'});
+if(!document.querySelector('link[rel=icon]'))add('link',{rel:'icon',type:'image/webp',href:base+'icons/icon-192.webp'});
 add('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
 add('meta',{name:'mobile-web-app-capable',content:'yes'});
 add('meta',{name:'apple-mobile-web-app-title',content:'MiniGames'});
