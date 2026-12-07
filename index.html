@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>MiniGames</title>
+<link rel='stylesheet' href='shared/style.css'>
+<style>.game{display:block;text-decoration:none;color:var(--txt)}.game h3{margin:0 0 4px}.game p{margin:0}</style>
+</head><body><div class='wrap'>
+<h1>MiniGames</h1>
+<p class='muted'>Bet coins, win coins. Everyone starts with 100.</p>
+<a class='card game' href='games/tictactoe/index.html'><h3>Tic Tac Toe</h3><p class='muted'>vs Bot or a friend. Easy, medium or unbeatable.</p></a>
+<div class='card'><h3 style='margin-top:0'>Richest players</h3><div id='lb'></div></div>
+</div>
+<script src='shared/wallet.js'></script>
+<script>MG.mountLeaderboard(document.getElementById('lb'),null)</script>
+</body></html>

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>Tic Tac Toe - MiniGames</title>
+<link rel='stylesheet' href='../../shared/style.css'>
+<style>
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:360px;margin:12px auto}
+.cell{aspect-ratio:1;font-size:3rem;font-weight:700;background:#0f1220;border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:0}
+.cell.X{color:var(--x)}.cell.O{color:var(--o)}.cell.win{background:#24305a;border-color:var(--acc)}
+.status{text-align:center;font-size:1.1rem;min-height:1.6em;margin:6px 0}
+.hide{display:none}
+.pot{text-align:center}
+</style></head><body><div class='wrap'>
+<p><a href='../../index.html'>&larr; All games</a></p>
+<h1>Tic Tac Toe</h1>
+<p class='muted'>Bet coins, win coins. Beat a bot or a friend on the same device.</p>
+
+<div id='setup' class='card'>
+  <div class='seg'><button id='m-bot' class='on'>vs Bot</button><button id='m-pvp'>vs Player</button></div>
+  <label>Player 1 (X) <span id='b1' class='coins'></span></label>
+  <input id='p1' maxlength='16' placeholder='Your name'>
+  <div id='p2box' class='hide'>
+    <label>Player 2 (O) <span id='b2' class='coins'></span></label>
+    <input id='p2' maxlength='16' placeholder='Friend name'>
+  </div>
+  <div id='diffbox'>
+    <label>Bot difficulty</label>
+    <select id='diff'><option value='easy'>Easy (random)</option><option value='medium' selected>Medium (blocks and wins)</option><option value='hard'>Hard (unbeatable)</option></select>
+  </div>
+  <label>Bet (coins each, paid by the loser)</label>
+  <input id='bet' type='number' min='1' step='1' value='10'>
+  <p id='err' class='err'></p>
+  <div class='row'><button id='start'>Place bet and play</button><button id='rescue' class='ghost hide'>Claim 50 rescue coins</button></div>
+</div>
+
+<div id='game' class='card hide'>
+  <div id='pot' class='pot coins'></div>
+  <div id='status' class='status'></div>
+  <div id='board' class='board'></div>
+  <div id='after' class='row hide'><button id='again'>Rematch (same bet)</button><button id='back' class='ghost'>Change setup</button></div>
+</div>
+
+<div class='card'><h3 style='margin-top:0'>Leaderboard</h3><div id='lb'></div></div>
+</div>
+<script src='../../shared/wallet.js'></script>
+<script>
+var GAME='tictactoe';
+var $=function(id){return document.getElementById(id)};
+var LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+var mode='bot',cfg=null,board=[],turn='X',over=false,locked=false;
+
+function setMode(m){
+  mode=m;
+  $('m-bot').className=m==='bot'?'on':'';$('m-pvp').className=m==='pvp'?'on':'';
+  $('p2box').className=m==='pvp'?'':'hide';$('diffbox').className=m==='bot'?'':'hide';
+  bal()
+}
+function bal(){
+  var a=MG.clean($('p1').value),b=MG.clean($('p2').value);
+  $('b1').textContent=a?'('+MG.coins(a)+' coins)':'';
+  $('b2').textContent=b?'('+MG.coins(b)+' coins)':''
+}
+$('m-bot').onclick=function(){setMode('bot')};
+$('m-pvp').onclick=function(){setMode('pvp')};
+$('p1').oninput=bal;$('p2').oninput=bal;
+try{var last=localStorage.getItem('minigames.lastname');if(last)$('p1').value=last}catch(e){}
+bal();
+
+function botName(){return 'Bot ('+cfg.diff+')'}
+function nameOf(s){return s==='X'?cfg.p1:(cfg.mode==='bot'?botName():cfg.p2)}
+
+/* Check names and balances; both sides must be able to cover the bet. */
+function check(c){
+  var err=$('err');err.textContent='';$('rescue').className='ghost hide';
+  if(!c.p1||(c.mode==='pvp'&&!c.p2)){err.textContent='Enter player name(s).';return false}
+  if(c.mode==='pvp'&&c.p1.toLowerCase()===c.p2.toLowerCase()){err.textContent='Players need different names.';return false}
+  if(!(c.bet>=1)){err.textContent='Bet at least 1 coin.';return false}
+  var names=c.mode==='pvp'?[c.p1,c.p2]:[c.p1];
+  for(var i=0;i<names.length;i++){
+    var n=names[i],have=MG.get(n).coins;
+    if(have<c.bet){
+      err.textContent=n+' has '+have+' coins, which is less than the bet.';
+      if(have<1){$('rescue').className='ghost';$('rescue').dataset.name=n}
+      return false
+    }
+  }
+  return true
+}
+function readCfg(){
+  return {mode:mode,p1:MG.clean($('p1').value),p2:MG.clean($('p2').value),bet:Math.floor(Number($('bet').value)),diff:$('diff').value}
+}
+$('start').onclick=function(){
+  var c=readCfg();
+  if(!check(c))return;
+  try{localStorage.setItem('minigames.lastname',c.p1)}catch(e){}
+  cfg=c;begin()
+};
+$('rescue').onclick=function(){MG.rescue($('rescue').dataset.name);$('err').textContent='';$('rescue').className='ghost hide';bal()};
+$('again').onclick=function(){
+  if(!check(cfg)){$('game').className='card hide';$('setup').className='card';bal();return}
+  begin()
+};
+$('back').onclick=function(){$('game').className='card hide';$('setup').className='card';bal()};
+
+function begin(){
+  board=['','','','','','','','',''];turn='X';over=false;locked=false;
+  $('setup').className='card hide';$('game').className='card';$('after').className='row hide';
+  $('pot').textContent='Pot: '+(cfg.bet*2)+' coins ('+cfg.bet+' each)';
+  render(null)
+}
+function winLine(b){
+  for(var i=0;i<LINES.length;i++){var l=LINES[i];if(b[l[0]]&&b[l[0]]===b[l[1]]&&b[l[0]]===b[l[2]])return l}
+  return null
+}
+function render(line){
+  var el=$('board');el.innerHTML='';
+  board.forEach(function(v,i){
+    var b=document.createElement('button');
+    b.className='cell '+v+(line&&line.indexOf(i)>=0?' win':'');
+    b.textContent=v;
+    b.onclick=function(){click(i)};
+    el.appendChild(b)
+  });
+  if(!over)$('status').textContent=nameOf(turn)+' ('+turn+') to move'
+}
+function click(i){
+  if(over||locked||board[i])return;
+  if(cfg.mode==='bot'&&turn!=='X')return;
+  play(i)
+}
+function play(i){
+  board[i]=turn;
+  var l=winLine(board);
+  if(l){finish(turn,l);return}
+  if(board.every(Boolean)){finish(null,null);return}
+  turn=turn==='X'?'O':'X';
+  render(null);
+  if(cfg.mode==='bot'&&turn==='O'){locked=true;setTimeout(botMove,450)}
+}
+
+/* ---- Bot ---- */
+function empties(b){var r=[];for(var i=0;i<9;i++)if(!b[i])r.push(i);return r}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function findWin(b,p){
+  for(var k=0;k<LINES.length;k++){
+    var l=LINES[k],v=[b[l[0]],b[l[1]],b[l[2]]];
+    var cnt=v.filter(function(x){return x===p}).length;
+    if(cnt===2&&v.indexOf('')>=0)return l[v.indexOf('')]
+  }
+  return -1
+}
+function minimax(b,p,d){
+  var l=winLine(b);if(l)return b[l[0]]==='O'?10-d:d-10;
+  if(b.every(Boolean))return 0;
+  var best=p==='O'?-99:99;
+  for(var i=0;i<9;i++){
+    if(b[i])continue;
+    b[i]=p;var s=minimax(b,p==='O'?'X':'O',d+1);b[i]='';
+    best=p==='O'?Math.max(best,s):Math.min(best,s)
+  }
+  return best
+}
+function bestMove(b){
+  var best=-99,mv=[];
+  for(var i=0;i<9;i++){
+    if(b[i])continue;
+    b[i]='O';var s=minimax(b,'X',1);b[i]='';
+    if(s>best){best=s;mv=[i]}else if(s===best)mv.push(i)
+  }
+  return pick(mv)
+}
+function botMove(){
+  var b=board.slice(),mv;
+  if(cfg.diff==='hard')mv=bestMove(b);
+  else if(cfg.diff==='medium'){
+    var w=findWin(b,'O');if(w<0)w=findWin(b,'X');
+    mv=w>=0?w:(!b[4]?4:pick(empties(b)))
+  }else mv=pick(empties(b));
+  locked=false;play(mv)
+}
+
+/* ---- Result, coins and leaderboard ---- */
+function finish(w,line){
+  over=true;render(line);
+  var msg;
+  if(cfg.mode==='bot'){
+    var r=w==='X'?'win':w==='O'?'loss':'draw';
+    MG.settle(GAME,cfg.p1,r,cfg.bet);
+    msg=r==='win'?'You win! +'+cfg.bet+' coins':r==='loss'?'You lost. -'+cfg.bet+' coins':'Draw. Bet refunded.'
+  }else if(w){
+    var win=nameOf(w),lose=nameOf(w==='X'?'O':'X');
+    MG.settle(GAME,win,'win',cfg.bet);MG.settle(GAME,lose,'loss',cfg.bet);
+    msg=win+' wins! +'+cfg.bet+' coins ('+lose+' pays '+cfg.bet+')'
+  }else{
+    MG.settle(GAME,cfg.p1,'draw',cfg.bet);MG.settle(GAME,cfg.p2,'draw',cfg.bet);
+    msg='Draw. Bets refunded.'
+  }
+  var bal1=MG.coins(cfg.p1);
+  msg+=cfg.mode==='bot'?'  Balance: '+bal1+' coins':'  Balances: '+cfg.p1+' '+bal1+' / '+cfg.p2+' '+MG.coins(cfg.p2);
+  $('status').textContent=msg;
+  $('after').className='row';
+  $('lb').redraw()
+}
+MG.mountLeaderboard($('lb'),GAME);
+</script></body></html>
