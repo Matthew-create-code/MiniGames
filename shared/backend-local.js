@@ -50,21 +50,16 @@ var B={
     var names=rd(K.names),users=rd(K.users),lower=d.username.toLowerCase();
     if(names[lower])throw new Error('taken');
     names[lower]=uid;
-    users[uid]={username:d.username,usernameLower:lower,displayName:d.displayName,ageGroup:d.ageGroup,coins:100,pending:null,games:{},createdAt:Date.now()};
+    users[uid]={username:d.username,usernameLower:lower,displayName:d.displayName,ageGroup:d.ageGroup,coins:100,gems:0,freeBets:0,daily:null,pending:null,games:{},createdAt:Date.now()};
     wr(K.names,names);wr(K.users,users);
     return view(uid,users[uid])
   },
-  /* Takes the bet out of the wallet. A bet left over from an abandoned game counts as a loss. */
-  stake:async function(uid,game,bet,room){
-    return mutate(uid,function(p){
-      if(p.pending)MGRules.settle(p,'loss');
-      if(p.coins<bet)throw new Error('funds');
-      p.coins-=bet;
-      p.pending={game:game,bet:bet,room:room||null}
-    })
-  },
+  /* Takes the bet (or a free-bet token) off the player. A bet left over from an abandoned game counts as a loss. */
+  stake:async function(uid,game,bet,room,free){return mutate(uid,function(p){MGRules.stake(p,game,bet,room,free)})},
   settle:async function(uid,result){return mutate(uid,function(p){MGRules.settle(p,result)})},
-  refund:async function(uid){return mutate(uid,function(p){if(p.pending){p.coins+=p.pending.bet;p.pending=null}})},
+  refund:async function(uid){return mutate(uid,function(p){MGRules.refund(p)})},
+  award:async function(uid,game,coins){return mutate(uid,function(p){MGRules.award(p,game,coins)})},
+  claimDaily:async function(uid){return mutate(uid,function(p){MGRules.claimDaily(p)})},
   rescue:async function(uid){return mutate(uid,function(p){if(p.coins<1&&!p.pending)p.coins=50})},
   leaderboard:async function(game){
     var users=rd(K.users),rows=[];

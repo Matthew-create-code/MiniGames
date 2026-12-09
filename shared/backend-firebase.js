@@ -25,7 +25,7 @@ window.MG_BACKENDS.firebase=function(cfg){
       var p=s.data();
       p.games=p.games||{};
       fn(p);
-      t.update(ref,{coins:p.coins,pending:p.pending||null,games:p.games});
+      t.update(ref,{coins:p.coins,pending:p.pending||null,games:p.games,gems:p.gems||0,freeBets:p.freeBets||0,daily:p.daily||null,lastPrizeAt:p.lastPrizeAt||0});
       out=p
     });
     out.uid=uid;
@@ -79,21 +79,16 @@ window.MG_BACKENDS.firebase=function(cfg){
         var s=await t.get(nref);
         if(s.exists())throw new Error('taken');
         t.set(nref,{uid:uid});
-        t.set(f.doc(m.db,'users',uid),{username:d.username,usernameLower:lower,displayName:d.displayName,coins:100,pending:null,games:{},createdAt:f.serverTimestamp()});
+        t.set(f.doc(m.db,'users',uid),{username:d.username,usernameLower:lower,displayName:d.displayName,coins:100,gems:0,freeBets:0,daily:null,lastPrizeAt:0,pending:null,games:{},createdAt:f.serverTimestamp()});
         t.set(f.doc(m.db,'private',uid),{ageGroup:d.ageGroup,createdAt:f.serverTimestamp()})
       });
       return B.getProfile(uid)
     },
-    stake:function(uid,game,bet,room){
-      return userTx(uid,function(p){
-        if(p.pending)MGRules.settle(p,'loss');
-        if(p.coins<bet)throw new Error('funds');
-        p.coins-=bet;
-        p.pending={game:game,bet:bet,room:room||null}
-      })
-    },
+    stake:function(uid,game,bet,room,free){return userTx(uid,function(p){MGRules.stake(p,game,bet,room,free)})},
     settle:function(uid,result){return userTx(uid,function(p){MGRules.settle(p,result)})},
-    refund:function(uid){return userTx(uid,function(p){if(p.pending){p.coins+=p.pending.bet;p.pending=null}})},
+    refund:function(uid){return userTx(uid,function(p){MGRules.refund(p)})},
+    award:function(uid,game,coins){return userTx(uid,function(p){MGRules.award(p,game,coins)})},
+    claimDaily:function(uid){return userTx(uid,function(p){MGRules.claimDaily(p)})},
     rescue:function(uid){return userTx(uid,function(p){if(p.coins<1&&!p.pending)p.coins=50})},
     leaderboard:async function(game){
       var m=await load(),f=m.fs;

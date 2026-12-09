@@ -15,7 +15,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Public profile: display name, username, coins and stats. No email, no age.
+    // Public profile: display name, username, coins, gems, free bets and stats. No email, no age.
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if mine(uid)
@@ -24,12 +24,38 @@ service cloud.firestore {
         && request.resource.data.username.matches('^[A-Za-z0-9_]{3,16}$')
         && request.resource.data.usernameLower == request.resource.data.username.lower()
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid;
+
+      // Helpers for updates. nu() is the new profile, old() is the stored one.
+      function nu() { return request.resource.data; }
+      function old() { return resource.data; }
+      function coinDelta() { return nu().coins - old().coins; }
+      // A game prize (Memory): up to 100,000,000 coins, stamped with the server time, at most one every 5 seconds.
+      function prizeOk() {
+        return coinDelta() >= 0 && coinDelta() <= 100000000
+          && nu().lastPrizeAt is int
+          && math.abs(request.time.toMillis() - nu().lastPrizeAt) < 60000
+          && nu().lastPrizeAt >= old().get('lastPrizeAt', 0) + 5000;
+      }
+      // A daily reward: stamped with the server time and only 24 hours after the last one.
+      function dailyChanged() { return nu().get('daily', null) != old().get('daily', null); }
+      function dailyOk() {
+        return nu().daily.at is int
+          && math.abs(request.time.toMillis() - nu().daily.at) < 60000
+          && old().get('daily', {'at': 0})['at'] + 86400000 <= request.time.toMillis()
+          && nu().daily.day is int && nu().daily.day >= 1 && nu().daily.day <= 7;
+      }
+
       allow update: if mine(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'pending', 'games'])
-        && request.resource.data.coins is int
-        && request.resource.data.coins >= 0
-        && request.resource.data.coins <= 1000000
-        && math.abs(request.resource.data.coins - resource.data.coins) <= 200;
+        && nu().diff(old()).affectedKeys().hasOnly(['coins', 'pending', 'games', 'gems', 'freeBets', 'daily', 'lastPrizeAt'])
+        && nu().coins is int && nu().coins >= 0 && nu().coins <= 10000000000
+        && (math.abs(coinDelta()) <= 200 || prizeOk())
+        && nu().get('gems', 0) is int && nu().get('gems', 0) >= 0
+        && nu().get('freeBets', 0) is int && nu().get('freeBets', 0) >= 0
+        && (nu().get('gems', 0) <= old().get('gems', 0) || (dailyChanged() && nu().get('gems', 0) - old().get('gems', 0) <= 25))
+        && (nu().get('freeBets', 0) <= old().get('freeBets', 0)
+            || (dailyChanged() && nu().get('freeBets', 0) - old().get('freeBets', 0) <= 2)
+            || (old().pending != null && nu().pending == null && nu().get('freeBets', 0) - old().get('freeBets', 0) <= 1))
+        && (!dailyChanged() || dailyOk());
       allow delete: if false;
     }
 
