@@ -5,7 +5,7 @@
 var cfg=window.MG_FIREBASE;
 var useFb=!!(cfg&&cfg.apiKey&&window.MG_BACKENDS&&window.MG_BACKENDS.firebase);
 var backend=useFb?window.MG_BACKENDS.firebase(cfg):window.MG_BACKENDS.local();
-var user=null,profile=null,subs=[],blocked=false,gateEl=null,readyDone=false,resolveReady,authRun=0;
+var pendingNote='',user=null,profile=null,subs=[],blocked=false,gateEl=null,readyDone=false,resolveReady,authRun=0;
 var MG=window.MG={backend:backend,demo:!useFb,TIMEOUT:backend.TIMEOUT};
 MG.ready=new Promise(function(r){resolveReady=r});
 
@@ -102,7 +102,7 @@ function showBlocked(){
 function showSignIn(note){
   var w=openGate();
   var err=h('p',{class:'err',role:'alert',text:note||''});
-  var p=h('section',{class:'panel'},h('h2',{text:'Sign in to play'}),h('p',{class:'muted',text:'Your coins, wins and leaderboard spot are saved to your account.'}));
+  var p=h('section',{class:'panel'},h('h2',{text:'Welcome to MiniGames'}),h('p',{class:'muted',text:'Log in to pick up where you left off, or create an account. Your coins, wins and leaderboard spot are saved to it.'}));
   var email=null;
   if(MG.demo){
     p.appendChild(h('p',{class:'note demo',text:'Demo mode: online accounts are not switched on yet, so this sign-in only exists in this browser.'}));
@@ -110,20 +110,24 @@ function showSignIn(note){
     p.appendChild(h('label',{for:'mg-email'},'Email'));
     p.appendChild(email)
   }
-  var btn=h('button',{type:'button',class:'btn',text:MG.demo?'Continue':'Continue with Google'});
-  function go(){
-    err.textContent='';btn.disabled=true;
+  var login=h('button',{type:'button',class:'btn',id:'mg-login',text:MG.demo?'Log in':'Log in with Google'});
+  var signup=h('button',{type:'button',class:'btn alt',id:'mg-signup',text:MG.demo?'Create account':'Create account with Google'});
+  function go(intent){
+    err.textContent='';login.disabled=true;signup.disabled=true;
+    try{sessionStorage.setItem('mg.intent',intent)}catch(e){}
     backend.signIn(email?email.value:undefined).catch(function(e){
       var c=e&&(e.code||e.message);
       if(c==='email')err.textContent='Enter a valid email address.';
       else if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')err.textContent='';
       else err.textContent='Sign-in failed. Try again.'
-    }).then(function(){btn.disabled=false})
+    }).then(function(){login.disabled=false;signup.disabled=false})
   }
-  btn.addEventListener('click',go);
-  if(email)email.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
+  login.addEventListener('click',function(){go('login')});
+  signup.addEventListener('click',function(){go('signup')});
+  if(email)email.addEventListener('keydown',function(e){if(e.key==='Enter')go('login')});
   p.appendChild(err);
-  p.appendChild(h('div',{class:'actions'},btn));
+  p.appendChild(h('div',{class:'actions'},login));
+  p.appendChild(h('div',{class:'actions'},signup));
   w.appendChild(p)
 }
 function showProfileSetup(){
@@ -191,7 +195,7 @@ function finish(){
 backend.onAuth(async function(u){
   var run=++authRun;
   user=u;
-  if(!u){profile=null;if(blocked)showBlocked();else showSignIn();return}
+  if(!u){profile=null;var n=pendingNote;pendingNote='';if(blocked)showBlocked();else showSignIn(n);return}
   showMessage('Loading your account','One moment.');
   var p;
   try{p=await backend.getProfile(u.uid)}
@@ -200,7 +204,11 @@ backend.onAuth(async function(u){
     return
   }
   if(run!==authRun)return;
-  if(p){profile=p;finish()}else showProfileSetup()
+  var intent=null;
+  try{intent=sessionStorage.getItem('mg.intent');sessionStorage.removeItem('mg.intent')}catch(e){}
+  if(p){profile=p;finish()}
+  else if(intent==='login'){pendingNote='No account found for that sign-in. Choose Create account to make one.';backend.signOut()}
+  else showProfileSetup()
 });
 
 /* ---------- pieces games can drop into a page ---------- */
