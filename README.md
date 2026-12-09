@@ -10,9 +10,13 @@ Play: https://matthew-create-code.github.io/MiniGames/
 - **Ages 9 and up only.** Under 9 gets no account. Only the age group (9-12, 13-17, 18+) is saved, never the birthdate.
 - Everyone starts with **100 coins**. The bet is taken when the game starts. The winner gets both bets, a draw returns them.
 - Out of coins? Claim 50 free coins.
+- **Daily rewards:** the Daily button gives a prize every 24 hours (coins, gems and free bets) for 7 days, then starts again at day 1.
+- **Free bets** can be used in Tic Tac Toe. You cannot lose coins on one, and a win pays the bet once.
+- **Gems** are collected for now. Nothing spends them yet.
 - **Every game has a leaderboard** (wins, losses, draws, net coins) plus a global Richest board.
 
 ## Games
+- **Memory**: match 8 pairs. No bet. Every win rolls a prize of 1 to 100,000,000 coins. The top prize is a 0.1% Jackpot.
 - **Tic Tac Toe**: against a bot (easy, medium, unbeatable), or against a friend online. One person makes a game and shares the 5-character code, the other joins with it.
 
 ## Turn on real accounts (one-time setup)
@@ -22,7 +26,7 @@ Until this is done the site runs in **demo mode**: a fake sign-in where accounts
 2. **Build > Authentication > Get started > Sign-in method > Google > Enable.**
 3. Authentication > **Settings > Authorized domains > Add domain**: `matthew-create-code.github.io`.
 4. **Build > Firestore Database > Create database** (production mode, any region).
-5. Firestore > **Rules**: paste the contents of `firestore.rules` from this repo and **Publish**.
+5. Firestore > **Rules**: paste the contents of `firestore.rules` from this repo and **Publish**. Do this again whenever `firestore.rules` changes.
 6. **Project settings > General > Your apps > Web (`</>`)**: register an app and copy the `firebaseConfig` values.
 7. Put them in `shared/firebase-config.js` (the file explains the format) and commit.
 
