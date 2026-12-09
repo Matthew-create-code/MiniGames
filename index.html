@@ -18,6 +18,7 @@
 .mini .o{stroke:var(--gold);stroke-width:7;fill:none}
 </style>
 </head><body><div class='wrap'>
+<div id='acct'></div>
 <h1>MiniGames</h1>
 <div class='hero'>
   <p>Everyone starts with 100 coins. Bet before you play and the winner takes the pot.</p>
@@ -31,11 +32,19 @@
     <circle class='o' cx='60' cy='60' r='9'/>
     <path class='x' d='M92 92L106 106M106 92L92 106'/>
   </svg>
-  <div><h2>Tic Tac Toe</h2><p class='muted'>Play the bot or a friend. Bet from 5 to 100 coins.</p></div>
+  <div><h2>Tic Tac Toe</h2><p class='muted'>Play the bot, or share a code and play a friend online. Bet from 5 to 100 coins.</p></div>
 </a>
 
 <section class='panel'><h2>Richest players</h2><div id='lb'></div></section>
 </div>
-<script src='shared/wallet.js'></script>
-<script>MG.mountLeaderboard(document.getElementById('lb'),null)</script>
+<script src='shared/firebase-config.js'></script>
+<script src='shared/rules.js'></script>
+<script src='shared/backend-local.js'></script>
+<script src='shared/backend-firebase.js'></script>
+<script src='shared/account.js'></script>
+<script src='shared/pwa.js'></script>
+<script>
+MG.mountAccount(document.getElementById('acct'));
+MG.mountLeaderboard(document.getElementById('lb'),null);
+</script>
 </body></html>

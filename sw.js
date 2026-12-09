@@ -1,6 +1,6 @@
 /* Offline support. Network first (so updates show up), cache as fallback. Bump CACHE to force a refresh. */
-var CACHE='minigames-v3';
-var ASSETS=['./','index.html','manifest.webmanifest','shared/style.css','shared/wallet.js','shared/pwa.js','games/tictactoe/index.html','icons/icon-192.webp','icons/apple-touch.jpg'];
+var CACHE='minigames-v4';
+var ASSETS=['./','index.html','manifest.webmanifest','shared/style.css','shared/firebase-config.js','shared/rules.js','shared/backend-local.js','shared/backend-firebase.js','shared/account.js','shared/pwa.js','games/tictactoe/index.html','icons/icon-192.webp','icons/apple-touch.jpg'];
 var FONT_HOSTS=['fonts.googleapis.com','fonts.gstatic.com'];
 self.addEventListener('install',function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){return c.addAll(ASSETS)}).then(function(){return self.skipWaiting()}))
