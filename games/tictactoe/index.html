@@ -18,7 +18,7 @@
 .pl.turn .mo{stroke:var(--gold-edge)}
 .pl .who{display:flex;flex-direction:column;min-width:0;line-height:1.2}
 .pl b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl small{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:600;opacity:.9}
+.pl small{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:600;opacity:.9;min-height:1.1em}
 .pot{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:14px;font-weight:700}
 .board{position:relative;width:min(100%,380px);aspect-ratio:1;margin:10px auto 4px}
 .grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}
@@ -37,7 +37,9 @@
 @keyframes strike{from{stroke-dashoffset:500}to{stroke-dashoffset:0}}
 .turnline{text-align:center;min-height:1.5em;font-weight:700}
 .result h2{font-size:1.9rem;margin-bottom:6px}
+.codebig{font-size:2.8rem;font-weight:800;letter-spacing:.18em;text-align:center;margin:12px 0;font-variant-numeric:tabular-nums}
 </style></head><body><div class='wrap'>
+<div id='acct'></div>
 <a class='back' href='../../index.html'>All games</a>
 <h1>Tic Tac Toe</h1>
 
@@ -45,12 +47,6 @@
   <div class='seg'>
     <button type='button' id='m-bot' class='on'>Play the bot</button>
     <button type='button' id='m-pvp'>Play a friend</button>
-  </div>
-  <label for='p1'><span id='l1'>Your name</span><span id='b1' class='bal'></span></label>
-  <input id='p1' maxlength='16' autocomplete='nickname' placeholder='Name'>
-  <div id='p2box' hidden>
-    <label for='p2'><span>Player 2 plays O</span><span id='b2' class='bal'></span></label>
-    <input id='p2' maxlength='16' placeholder='Name'>
   </div>
   <div id='diffbox'>
     <label>Bot level</label>
@@ -61,12 +57,33 @@
     </div>
     <p id='dhint' class='note muted'></p>
   </div>
-  <label>Bet</label>
-  <div id='chips' class='chips'></div>
+  <div id='pvpbox' hidden>
+    <label>Online game with a friend</label>
+    <div class='seg'>
+      <button type='button' id='f-new' class='on'>Create a game</button>
+      <button type='button' id='f-join'>Join with a code</button>
+    </div>
+    <div id='joinbox' hidden>
+      <label for='code'>Game code</label>
+      <input id='code' maxlength='5' autocapitalize='characters' autocomplete='off' spellcheck='false' placeholder='ABCDE'>
+    </div>
+  </div>
+  <div id='betbox'>
+    <label>Bet</label>
+    <div id='chips' class='chips'></div>
+  </div>
   <p id='betnote' class='note muted'></p>
   <p id='err' class='err' role='alert'></p>
   <div class='actions'><button type='button' id='start' class='btn'>Play</button></div>
   <div class='actions'><button type='button' id='rescue' class='btn alt' hidden>Claim 50 free coins</button></div>
+</section>
+
+<section id='wait' class='panel' hidden>
+  <h2>Waiting for a friend</h2>
+  <p>Send them this code and ask them to choose Join with a code.</p>
+  <p id='codeshow' class='codebig'></p>
+  <p class='muted'>Your bet of <span id='waitbet'></span> coins is held until the game ends.</p>
+  <div class='actions'><button type='button' id='cancel' class='btn alt'>Cancel game</button></div>
 </section>
 
 <section id='game' hidden>
@@ -77,6 +94,7 @@
     <svg id='overlay' class='overlay' viewBox='0 0 300 300' aria-hidden='true'></svg>
   </div>
   <p id='turnline' class='turnline' aria-live='polite'></p>
+  <div id='claimrow' class='actions' hidden><button type='button' id='claim' class='btn'>Claim the win</button></div>
   <section id='result' class='panel result' hidden>
     <h2 id='rtitle'></h2>
     <p id='rsub' class='muted'></p>
@@ -89,16 +107,22 @@
 
 <section class='panel'><h2>Leaderboard</h2><div id='lb'></div></section>
 </div>
-<script src='../../shared/wallet.js'></script>
+<script src='../../shared/firebase-config.js'></script>
+<script src='../../shared/rules.js'></script>
+<script src='../../shared/backend-local.js'></script>
+<script src='../../shared/backend-firebase.js'></script>
+<script src='../../shared/account.js'></script>
+<script src='../../shared/pwa.js'></script>
 <script>
 var GAME='tictactoe';
 var $=function(id){return document.getElementById(id)};
 var NS='http://www.w3.org/2000/svg';
-var LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 var CHIPS=[5,10,25,50,100];
 var HINTS={easy:'Plays random moves.',medium:'Blocks you and takes any win it sees.',hard:'Never loses. A draw is the best you can do.'};
-var mode='bot',diff='medium',bet=10;
-var cfg=null,board=[],turn='X',over=false,locked=false,last=-1,winl=null;
+var mode='bot',fmode='new',diff='medium',bet=10;
+var cfg=null;                 /* {mode:'bot'|'room', bet, diff, code, sym} */
+var board=[],turn='X',over=false,locked=false,last=-1,winl=null,settled=false;
+var room=null,unwatch=null,ticker=null,prevBoard='';
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function svgEl(tag,attrs){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);return e}
@@ -109,21 +133,27 @@ function mark(sym,fresh){
   else s.appendChild(svgEl('circle',{cx:'50',cy:'50',r:'27','class':'mo'+(fresh?' draw':'')}));
   return s
 }
-function show(w){$('setup').hidden=w!=='setup';$('game').hidden=w!=='game'}
+function show(w){$('setup').hidden=w!=='setup';$('wait').hidden=w!=='wait';$('game').hidden=w!=='game'}
+function errText(e){
+  var m=e&&e.message;
+  if(m==='funds')return 'You do not have enough coins for that bet.';
+  if(m==='noroom')return 'No game found with that code.';
+  if(m==='started')return 'That game has already started.';
+  if(m==='self')return 'You cannot join your own game.';
+  return 'Something went wrong. Check your connection and try again.'
+}
 
 /* ---- Setup ---- */
-function names(){var a=MG.clean($('p1').value),b=MG.clean($('p2').value);return mode==='pvp'?[a,b]:[a]}
-function minBal(){
-  var n=names().filter(Boolean);
-  if(!n.length)return MG.START;
-  return Math.min.apply(null,n.map(function(x){return MG.coins(x)}))
-}
-function setBal(node,name){node.innerHTML='';if(!name)return;node.appendChild(coin());node.appendChild(document.createTextNode(String(MG.coins(name))))}
 function setMode(m){
   mode=m;
   $('m-bot').className=m==='bot'?'on':'';$('m-pvp').className=m==='pvp'?'on':'';
-  $('p2box').hidden=m!=='pvp';$('diffbox').hidden=m!=='bot';
-  $('l1').textContent=m==='bot'?'Your name':'Player 1 plays X';
+  $('diffbox').hidden=m!=='bot';$('pvpbox').hidden=m!=='pvp';
+  refresh()
+}
+function setF(f){
+  fmode=f;
+  $('f-new').className=f==='new'?'on':'';$('f-join').className=f==='join'?'on':'';
+  $('joinbox').hidden=f!=='join';
   refresh()
 }
 function setDiff(d){
@@ -132,11 +162,10 @@ function setDiff(d){
   $('dhint').textContent=HINTS[d]
 }
 function refresh(){
-  setBal($('b1'),MG.clean($('p1').value));
-  setBal($('b2'),mode==='pvp'?MG.clean($('p2').value):'');
-  var m=minBal(),c=CHIPS.filter(function(v){return v<=m});
+  var m=MG.coins(),c=CHIPS.filter(function(v){return v<=m});
   if(!c.length&&m>=1)c=[m];
-  if(c.length&&c.indexOf(bet)<0){bet=c.filter(function(v){return v<=bet}).pop()||c[0]}
+  if(c.length&&c.indexOf(bet)<0)bet=c.filter(function(v){return v<=bet}).pop()||c[0];
+  var joining=mode==='pvp'&&fmode==='join';
   var box=$('chips');box.innerHTML='';
   c.forEach(function(v){
     var bt=el('button','chip c'+v+(v===bet?' on':''),String(v));
@@ -146,59 +175,64 @@ function refresh(){
     bt.onclick=function(){bet=v;refresh()};
     box.appendChild(bt)
   });
+  $('betbox').hidden=joining;
   var broke=m<1;
   $('rescue').hidden=!broke;
-  $('start').disabled=broke||!c.length;
-  $('start').textContent=broke?'Out of coins':'Play for '+bet+' coins';
-  $('betnote').textContent=broke?'':'Winner takes '+(bet*2)+' coins. A draw returns the bet.'
-}
-function readCfg(){return {mode:mode,p1:MG.clean($('p1').value),p2:MG.clean($('p2').value),bet:bet,diff:diff}}
-function check(c){
-  var err=$('err');err.textContent='';
-  if(!c.p1||(c.mode==='pvp'&&!c.p2)){err.textContent=c.mode==='pvp'?'Both players need a name.':'Enter your name to play.';return false}
-  if(c.mode==='pvp'&&c.p1.toLowerCase()===c.p2.toLowerCase()){err.textContent='Players need different names.';return false}
-  var ns=c.mode==='pvp'?[c.p1,c.p2]:[c.p1];
-  for(var i=0;i<ns.length;i++){
-    if(MG.get(ns[i]).coins<c.bet){err.textContent=ns[i]+' has '+MG.coins(ns[i])+' coins, which is less than the bet.';return false}
-  }
-  return true
+  $('start').disabled=broke||(!joining&&!c.length);
+  $('start').textContent=broke?'Out of coins':mode==='bot'?'Play for '+bet+' coins':joining?'Join game':'Create game for '+bet+' coins';
+  $('betnote').textContent=broke?'':joining?'The friend who made the game picks the bet. Winner takes both bets, a draw returns them.':'Winner takes '+(bet*2)+' coins. A draw returns the bet.'
 }
 $('m-bot').onclick=function(){setMode('bot')};
 $('m-pvp').onclick=function(){setMode('pvp')};
+$('f-new').onclick=function(){setF('new')};
+$('f-join').onclick=function(){setF('join')};
 ['easy','medium','hard'].forEach(function(k){$('d-'+k).onclick=function(){setDiff(k)}});
-$('p1').oninput=refresh;$('p2').oninput=refresh;
-$('rescue').onclick=function(){
-  var n=names().filter(Boolean).filter(function(x){return MG.coins(x)<1})[0];
-  if(n)MG.rescue(n);
-  refresh()
-};
-$('start').onclick=function(){
-  var c=readCfg();
-  if(!check(c))return;
-  try{localStorage.setItem('minigames.lastname',c.p1)}catch(e){}
-  cfg=c;begin()
-};
-$('again').onclick=function(){
-  if(!check(cfg)){show('setup');refresh();return}
-  begin()
-};
-$('back').onclick=function(){show('setup');refresh()};
-try{var lastName=localStorage.getItem('minigames.lastname');if(lastName)$('p1').value=lastName}catch(e){}
-setDiff('medium');setMode('bot');
+$('rescue').onclick=function(){MG.rescue().then(refresh)};
+$('code').oninput=function(){this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')};
 
-/* ---- Game ---- */
-function nameOf(s){return s==='X'?cfg.p1:(cfg.mode==='bot'?'Bot':cfg.p2)}
-function subOf(s){
-  if(cfg.mode==='bot'&&s==='O')return null;
-  return String(MG.coins(nameOf(s)))
-}
-function begin(){
-  var ns=cfg.mode==='pvp'?[cfg.p1,cfg.p2]:[cfg.p1];
-  ns.forEach(function(n){MG.stake(GAME,n,cfg.bet)});
-  board=['','','','','','','','',''];turn='X';over=false;locked=false;last=-1;winl=null;
-  show('game');$('result').hidden=true;
-  var pot=$('pot');pot.innerHTML='';pot.appendChild(coin());pot.appendChild(document.createTextNode('Winner takes '+(cfg.bet*2)+' coins'));
-  render();window.scrollTo(0,0)
+$('start').onclick=async function(){
+  $('err').textContent='';
+  $('start').disabled=true;
+  try{
+    if(mode==='bot'){
+      await MG.stake(GAME,bet);
+      cfg={mode:'bot',bet:bet,diff:diff};
+      beginBot()
+    }else if(fmode==='new'){
+      var code=await MG.rooms.create(GAME,bet);
+      cfg={mode:'room',bet:bet,code:code,sym:'X'};
+      watch(code)
+    }else{
+      var typed=$('code').value.trim();
+      if(typed.length<5){$('err').textContent='Enter the 5-character code your friend sent you.';return}
+      var r=await MG.rooms.join(typed);
+      cfg={mode:'room',bet:r.bet,code:r.code,sym:'O'};
+      watch(r.code)
+    }
+  }catch(e){$('err').textContent=errText(e)}
+  finally{refresh()}
+};
+$('again').onclick=async function(){
+  if(cfg.mode!=='bot'){show('setup');refresh();return}
+  try{await MG.stake(GAME,cfg.bet);beginBot()}
+  catch(e){show('setup');$('err').textContent=errText(e);refresh()}
+};
+$('back').onclick=function(){stopWatch();show('setup');refresh()};
+$('cancel').onclick=async function(){
+  try{stopWatch();await MG.rooms.cancel(cfg.code)}catch(e){}
+  show('setup');refresh()
+};
+$('claim').onclick=function(){
+  $('claim').disabled=true;
+  MG.rooms.claim(cfg.code).catch(function(){}).then(function(){$('claim').disabled=false})
+};
+
+/* ---- Shared drawing ---- */
+function nameOf(s){
+  if(cfg.mode==='bot')return s==='X'?MG.me().displayName:'Bot';
+  if(!room)return s;
+  var p=s==='X'?room.host:room.guest;
+  return p?p.name:'Waiting'
 }
 function renderPlayers(){
   var box=$('players');box.innerHTML='';
@@ -207,9 +241,9 @@ function renderPlayers(){
     var m=el('span','mk');m.appendChild(mark(s,false));
     var w=el('span','who');w.appendChild(el('b','',nameOf(s)));
     var sm=el('small');
-    var sub=subOf(s);
-    if(sub===null){sm.textContent=diff.charAt(0).toUpperCase()+diff.slice(1)+' level'}
-    else{sm.appendChild(coin());sm.appendChild(document.createTextNode(sub))}
+    var mineSym=cfg.mode==='bot'?'X':cfg.sym;
+    if(s===mineSym){sm.appendChild(coin());sm.appendChild(document.createTextNode(String(MG.coins())))}
+    else sm.textContent=cfg.mode==='bot'?diff.charAt(0).toUpperCase()+diff.slice(1)+' level':'Friend';
     w.appendChild(sm);d.appendChild(m);d.appendChild(w);box.appendChild(d)
   })
 }
@@ -220,7 +254,7 @@ function renderGrid(){
     var b=el('button','cell'+(v?' filled':' empty')+(winl&&winl.indexOf(i)<0?' dim':''));
     b.type='button';
     b.setAttribute('aria-label','Row '+(Math.floor(i/3)+1)+', column '+(i%3+1)+', '+(v||'empty'));
-    if(over||locked||v||(cfg.mode==='bot'&&turn!=='X'))b.setAttribute('aria-disabled','true');
+    if(over||locked||v||!myTurn())b.setAttribute('aria-disabled','true');
     if(v)b.appendChild(mark(v,i===last));
     b.onclick=function(){click(i)};
     g.appendChild(b)
@@ -238,42 +272,72 @@ function renderOverlay(){
     o.appendChild(svgEl('line',{x1:a[0]-dx/n*20,y1:a[1]-dy/n*20,x2:b[0]+dx/n*20,y2:b[1]+dy/n*20,'class':'wl'}))
   }
 }
+function myTurn(){
+  if(!cfg||over)return false;
+  if(cfg.mode==='bot')return turn==='X';
+  return !!room&&room.status==='playing'&&turn===cfg.sym
+}
 function render(){
   renderPlayers();renderGrid();renderOverlay();
-  $('turnline').textContent=over?'':(cfg.mode==='bot'?(turn==='X'?'Your move':'Bot is thinking'):nameOf(turn)+' to move')
+  var t='';
+  if(!over){
+    if(cfg.mode==='bot')t=turn==='X'?'Your move':'Bot is thinking';
+    else t=turn===cfg.sym?'Your move':nameOf(turn)+' is thinking'
+  }
+  $('turnline').textContent=t
 }
-function winLine(b){
-  for(var i=0;i<LINES.length;i++){var l=LINES[i];if(b[l[0]]&&b[l[0]]===b[l[1]]&&b[l[0]]===b[l[2]])return l}
-  return null
+function showResult(title,sub){
+  $('rtitle').textContent=title;$('rsub').textContent=sub;
+  $('again').textContent=cfg.mode==='bot'?'Play again for '+cfg.bet+' coins':'New game';
+  $('result').hidden=false;
+  $('claimrow').hidden=true;
+  renderPlayers();
+  $('lb').redraw();
+  try{$('result').scrollIntoView({behavior:'smooth',block:'nearest'})}catch(e){}
+}
+function potText(){
+  var pot=$('pot');pot.innerHTML='';
+  pot.appendChild(coin());pot.appendChild(document.createTextNode('Winner takes '+(cfg.bet*2)+' coins'))
 }
 function click(i){
-  if(over||locked||board[i])return;
-  if(cfg.mode==='bot'&&turn!=='X')return;
-  play(i)
+  if(over||locked||board[i]||!myTurn())return;
+  if(cfg.mode==='bot'){play(i);return}
+  locked=true;
+  MG.rooms.move(cfg.code,i).catch(function(){}).then(function(){locked=false;if(room)renderGrid()})
+}
+
+/* ---- Bot game ---- */
+function beginBot(){
+  stopWatch();room=null;
+  board=['','','','','','','','',''];turn='X';over=false;locked=false;last=-1;winl=null;settled=false;
+  show('game');$('result').hidden=true;$('claimrow').hidden=true;
+  potText();render();window.scrollTo(0,0)
+}
+function lineOf(b){
+  for(var i=0;i<MGRules.LINES.length;i++){var l=MGRules.LINES[i];if(b[l[0]]&&b[l[0]]===b[l[1]]&&b[l[0]]===b[l[2]])return l}
+  return null
 }
 function play(i){
   board[i]=turn;last=i;
-  var l=winLine(board);
-  if(l){finish(turn,l);return}
-  if(board.every(Boolean)){finish(null,null);return}
+  var l=lineOf(board);
+  if(l){finishBot(turn,l);return}
+  if(board.every(Boolean)){finishBot(null,null);return}
   turn=turn==='X'?'O':'X';
   render();
-  if(cfg.mode==='bot'&&turn==='O'){locked=true;setTimeout(botMove,500)}
+  if(turn==='O'){locked=true;setTimeout(botMove,500)}
 }
-
-/* ---- Bot ---- */
 function empties(b){var r=[];for(var i=0;i<9;i++)if(!b[i])r.push(i);return r}
 function pick(a){return a[Math.floor(Math.random()*a.length)]}
 function findWin(b,p){
-  for(var k=0;k<LINES.length;k++){
-    var l=LINES[k],v=[b[l[0]],b[l[1]],b[l[2]]];
+  for(var k=0;k<MGRules.LINES.length;k++){
+    var l=MGRules.LINES[k],v=[b[l[0]],b[l[1]],b[l[2]]];
     var cnt=v.filter(function(x){return x===p}).length;
     if(cnt===2&&v.indexOf('')>=0)return l[v.indexOf('')]
   }
   return -1
 }
 function minimax(b,p,d){
-  var l=winLine(b);if(l)return b[l[0]]==='O'?10-d:d-10;
+  var l=lineOf(b);if(l)return b[l[0]]==='O'?10-d:d-10;
   if(b.every(Boolean))return 0;
   var best=p==='O'?-99:99;
   for(var i=0;i<9;i++){
@@ -301,31 +365,83 @@ function botMove(){
   }else mv=pick(empties(b));
   locked=false;play(mv)
 }
-
-/* ---- Result, coins and leaderboard ---- */
-function finish(w,line){
+async function finishBot(w,line){
   over=true;winl=line;render();
-  var b=cfg.bet,title,sub;
-  if(cfg.mode==='bot'){
-    var r=w==='X'?'win':w==='O'?'loss':'draw';
-    MG.settle(GAME,cfg.p1,r,b);
-    title=r==='win'?'You won '+b+' coins':r==='loss'?'You lost '+b+' coins':'Draw';
-    sub=(r==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins(cfg.p1)+' coins.'
-  }else if(w){
-    var win=nameOf(w),lose=nameOf(w==='X'?'O':'X');
-    MG.settle(GAME,win,'win',b);MG.settle(GAME,lose,'loss',b);
-    title=win+' won '+b+' coins';
-    sub=lose+' lost '+b+'. Balances: '+cfg.p1+' '+MG.coins(cfg.p1)+', '+cfg.p2+' '+MG.coins(cfg.p2)+'.'
-  }else{
-    MG.settle(GAME,cfg.p1,'draw',b);MG.settle(GAME,cfg.p2,'draw',b);
-    title='Draw';sub='Both bets came back.'
-  }
-  $('rtitle').textContent=title;$('rsub').textContent=sub;
-  $('again').textContent='Play again for '+b+' coins';
-  $('result').hidden=false;
-  renderPlayers();
-  $('lb').redraw();
-  try{$('result').scrollIntoView({behavior:'smooth',block:'nearest'})}catch(e){}
+  if(settled)return;settled=true;
+  var r=w==='X'?'win':w==='O'?'loss':'draw',b=cfg.bet;
+  try{await MG.settle(r)}catch(e){}
+  showResult(r==='win'?'You won '+b+' coins':r==='loss'?'You lost '+b+' coins':'Draw',
+    (r==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins()+' coins.')
 }
+
+/* ---- Friend game (online) ---- */
+function watch(code){
+  stopWatch();settled=false;over=false;room=null;prevBoard='';
+  unwatch=MG.rooms.watch(code,onRoom);
+  ticker=setInterval(tick,1000)
+}
+function stopWatch(){
+  if(unwatch){unwatch();unwatch=null}
+  if(ticker){clearInterval(ticker);ticker=null}
+}
+function onRoom(r){
+  room=r;
+  if(!r){
+    if(cfg&&cfg.mode==='room'&&!settled){
+      stopWatch();
+      MG.refund().then(function(){show('setup');$('err').textContent='The game was cancelled and your bet was returned.';refresh()})
+    }
+    return
+  }
+  cfg.sym=r.host.uid===MG.me().uid?'X':'O';cfg.bet=r.bet;cfg.code=r.code;
+  if(r.status==='waiting'){show('wait');$('codeshow').textContent=r.code;$('waitbet').textContent=r.bet;return}
+  var str=r.board;
+  last=-1;
+  if(prevBoard)for(var i=0;i<9;i++)if(str[i]!==prevBoard[i])last=i;
+  prevBoard=str;
+  board=str.split('').map(function(ch){return ch==='.'?'':ch});
+  turn=r.turn;winl=r.line||null;over=r.status==='done';
+  show('game');potText();
+  if(!over)$('result').hidden=true;
+  render();
+  if(over)finishRoom(r);else tick()
+}
+function tick(){
+  var row=$('claimrow');
+  if(!room||room.status!=='playing'||turn===cfg.sym){row.hidden=true;return}
+  var left=Math.ceil((room.updatedAt+MG.TIMEOUT-Date.now())/1000);
+  if(left>0){row.hidden=true;$('turnline').textContent=nameOf(turn)+' is thinking. You can claim the win in '+left+'s.'}
+  else{row.hidden=false;$('turnline').textContent=nameOf(turn)+' has gone quiet.'}
+}
+async function finishRoom(r){
+  if(settled)return;settled=true;
+  stopWatch();
+  var res=r.winner==='draw'?'draw':(r.winner===cfg.sym?'win':'loss'),b=cfg.bet;
+  try{await MG.settle(res)}catch(e){}
+  showResult(res==='win'?'You won '+b+' coins':res==='loss'?'You lost '+b+' coins':'Draw',
+    (res==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins()+' coins.')
+}
+
+/* ---- Start-up: runs once the player is signed in ---- */
+async function init(){
+  setDiff('medium');setMode('bot');
+  MG.onChange(function(){if(!$('setup').hidden)refresh()});
+  var p=MG.me();
+  if(p.pending&&p.pending.game===GAME){
+    try{
+      if(p.pending.room){
+        var r=await MG.rooms.get(p.pending.room);
+        if(!r){await MG.refund();$('err').textContent='Your last game was cancelled and your bet was returned.'}
+        else{cfg={mode:'room',bet:r.bet,code:r.code,sym:r.host.uid===p.uid?'X':'O'};watch(r.code)}
+      }else{
+        await MG.settle('loss');
+        $('err').textContent='You left your last game before it finished, so that bet was lost.'
+      }
+    }catch(e){}
+  }
+  refresh()
+}
+MG.mountAccount($('acct'));
 MG.mountLeaderboard($('lb'),GAME);
+MG.ready.then(init);
 </script></body></html>
