@@ -37,6 +37,8 @@
 @keyframes strike{from{stroke-dashoffset:500}to{stroke-dashoffset:0}}
 .turnline{text-align:center;min-height:1.5em;font-weight:700}
 .result h2{font-size:1.9rem;margin-bottom:6px}
+.check{justify-content:flex-start;font-weight:600;margin:14px 0 0;cursor:pointer}
+.check input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
 .codebig{font-size:2.8rem;font-weight:800;letter-spacing:.18em;text-align:center;margin:12px 0;font-variant-numeric:tabular-nums}
 </style></head><body><div class='wrap'>
 <div id='acct'></div>
@@ -72,6 +74,7 @@
     <label>Bet</label>
     <div id='chips' class='chips'></div>
   </div>
+  <label id='freebox' class='check' hidden><input type='checkbox' id='usefree'><span id='freetext'></span></label>
   <p id='betnote' class='note muted'></p>
   <p id='err' class='err' role='alert'></p>
   <div class='actions'><button type='button' id='start' class='btn'>Play</button></div>
@@ -137,6 +140,7 @@ function show(w){$('setup').hidden=w!=='setup';$('wait').hidden=w!=='wait';$('ga
 function errText(e){
   var m=e&&e.message;
   if(m==='funds')return 'You do not have enough coins for that bet.';
+  if(m==='nofree')return 'You have no free bets left.';
   if(m==='noroom')return 'No game found with that code.';
   if(m==='started')return 'That game has already started.';
   if(m==='self')return 'You cannot join your own game.';
@@ -161,9 +165,15 @@ function setDiff(d){
   ['easy','medium','hard'].forEach(function(k){$('d-'+k).className=k===d?'on':''});
   $('dhint').textContent=HINTS[d]
 }
+function useFree(){return !$('freebox').hidden&&$('usefree').checked}
 function refresh(){
-  var m=MG.coins(),c=CHIPS.filter(function(v){return v<=m});
-  if(!c.length&&m>=1)c=[m];
+  var m=MG.coins(),fb=MG.freeBets();
+  $('freebox').hidden=fb<1;
+  if(fb<1)$('usefree').checked=false;
+  var free=useFree();
+  $('freetext').textContent='Use a free bet ('+fb+' left)';
+  var c=free?CHIPS.slice():CHIPS.filter(function(v){return v<=m});
+  if(!c.length&&m>=1&&!free)c=[m];
   if(c.length&&c.indexOf(bet)<0)bet=c.filter(function(v){return v<=bet}).pop()||c[0];
   var joining=mode==='pvp'&&fmode==='join';
   var box=$('chips');box.innerHTML='';
@@ -176,37 +186,39 @@ function refresh(){
     box.appendChild(bt)
   });
   $('betbox').hidden=joining;
-  var broke=m<1;
-  $('rescue').hidden=!broke;
+  var broke=m<1&&!free;
+  $('rescue').hidden=!(m<1&&fb<1);
   $('start').disabled=broke||(!joining&&!c.length);
-  $('start').textContent=broke?'Out of coins':mode==='bot'?'Play for '+bet+' coins':joining?'Join game':'Create game for '+bet+' coins';
-  $('betnote').textContent=broke?'':joining?'The friend who made the game picks the bet. Winner takes both bets, a draw returns them.':'Winner takes '+(bet*2)+' coins. A draw returns the bet.'
+  $('start').textContent=broke?'Out of coins':mode==='bot'?(free?'Play with a free bet':'Play for '+bet+' coins'):joining?'Join game':(free?'Create game with a free bet':'Create game for '+bet+' coins');
+  $('betnote').textContent=broke?'':joining?(free?'Free bet: you cannot lose coins. A win pays the bet once.':'The friend who made the game picks the bet. Winner takes both bets, a draw returns them.'):(free?'Free bet: you cannot lose coins. A win pays '+bet+' coins.':'Winner takes '+(bet*2)+' coins. A draw returns the bet.')
 }
 $('m-bot').onclick=function(){setMode('bot')};
 $('m-pvp').onclick=function(){setMode('pvp')};
 $('f-new').onclick=function(){setF('new')};
 $('f-join').onclick=function(){setF('join')};
 ['easy','medium','hard'].forEach(function(k){$('d-'+k).onclick=function(){setDiff(k)}});
+$('usefree').onchange=refresh;
 $('rescue').onclick=function(){MG.rescue().then(refresh)};
 $('code').oninput=function(){this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')};
 
 $('start').onclick=async function(){
   $('err').textContent='';
   $('start').disabled=true;
+  var free=useFree();
   try{
     if(mode==='bot'){
-      await MG.stake(GAME,bet);
-      cfg={mode:'bot',bet:bet,diff:diff};
+      await MG.stake(GAME,bet,undefined,free);
+      cfg={mode:'bot',bet:bet,diff:diff,free:free};
       beginBot()
     }else if(fmode==='new'){
-      var code=await MG.rooms.create(GAME,bet);
-      cfg={mode:'room',bet:bet,code:code,sym:'X'};
+      var code=await MG.rooms.create(GAME,bet,free);
+      cfg={mode:'room',bet:bet,code:code,sym:'X',free:free};
       watch(code)
     }else{
       var typed=$('code').value.trim();
       if(typed.length<5){$('err').textContent='Enter the 5-character code your friend sent you.';return}
-      var r=await MG.rooms.join(typed);
-      cfg={mode:'room',bet:r.bet,code:r.code,sym:'O'};
+      var r=await MG.rooms.join(typed,free);
+      cfg={mode:'room',bet:r.bet,code:r.code,sym:'O',free:free};
       watch(r.code)
     }
   }catch(e){$('err').textContent=errText(e)}
@@ -214,7 +226,8 @@ $('start').onclick=async function(){
 };
 $('again').onclick=async function(){
   if(cfg.mode!=='bot'){show('setup');refresh();return}
-  try{await MG.stake(GAME,cfg.bet);beginBot()}
+  var again=!!cfg.free&&MG.freeBets()>0;
+  try{await MG.stake(GAME,cfg.bet,undefined,again);cfg.free=again;beginBot()}
   catch(e){show('setup');$('err').textContent=errText(e);refresh()}
 };
 $('back').onclick=function(){stopWatch();show('setup');refresh()};
@@ -242,7 +255,7 @@ function renderPlayers(){
     var w=el('span','who');w.appendChild(el('b','',nameOf(s)));
     var sm=el('small');
     var mineSym=cfg.mode==='bot'?'X':cfg.sym;
-    if(s===mineSym){sm.appendChild(coin());sm.appendChild(document.createTextNode(String(MG.coins())))}
+    if(s===mineSym){sm.appendChild(coin());sm.appendChild(document.createTextNode(MG.fmt(MG.coins())))}
     else sm.textContent=cfg.mode==='bot'?diff.charAt(0).toUpperCase()+diff.slice(1)+' level':'Friend';
     w.appendChild(sm);d.appendChild(m);d.appendChild(w);box.appendChild(d)
   })
@@ -288,7 +301,7 @@ function render(){
 }
 function showResult(title,sub){
   $('rtitle').textContent=title;$('rsub').textContent=sub;
-  $('again').textContent=cfg.mode==='bot'?'Play again for '+cfg.bet+' coins':'New game';
+  $('again').textContent=cfg.mode==='bot'?(cfg.free&&MG.freeBets()>0?'Play again with a free bet':'Play again for '+cfg.bet+' coins'):'New game';
   $('result').hidden=false;
   $('claimrow').hidden=true;
   renderPlayers();
@@ -368,10 +381,10 @@ function botMove(){
 async function finishBot(w,line){
   over=true;winl=line;render();
   if(settled)return;settled=true;
-  var r=w==='X'?'win':w==='O'?'loss':'draw',b=cfg.bet;
+  var r=w==='X'?'win':w==='O'?'loss':'draw',b=cfg.bet,fr=!!(MG.me().pending&&MG.me().pending.free);
   try{await MG.settle(r)}catch(e){}
-  showResult(r==='win'?'You won '+b+' coins':r==='loss'?'You lost '+b+' coins':'Draw',
-    (r==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins()+' coins.')
+  showResult(r==='win'?'You won '+b+' coins':r==='loss'?(fr?'You lost nothing':'You lost '+b+' coins'):'Draw',
+    (fr?'Your free bet was used. ':r==='draw'?'Your bet came back. ':'')+'Balance: '+MG.fmt(MG.coins())+' coins.')
 }
 
 /* ---- Friend game (online) ---- */
@@ -416,10 +429,10 @@ function tick(){
 async function finishRoom(r){
   if(settled)return;settled=true;
   stopWatch();
-  var res=r.winner==='draw'?'draw':(r.winner===cfg.sym?'win':'loss'),b=cfg.bet;
+  var res=r.winner==='draw'?'draw':(r.winner===cfg.sym?'win':'loss'),b=cfg.bet,fr=!!(MG.me().pending&&MG.me().pending.free);
   try{await MG.settle(res)}catch(e){}
-  showResult(res==='win'?'You won '+b+' coins':res==='loss'?'You lost '+b+' coins':'Draw',
-    (res==='draw'?'Your bet came back. ':'')+'Balance: '+MG.coins()+' coins.')
+  showResult(res==='win'?'You won '+b+' coins':res==='loss'?(fr?'You lost nothing':'You lost '+b+' coins'):'Draw',
+    (fr?'Your free bet was used. ':res==='draw'?'Your bet came back. ':'')+'Balance: '+MG.fmt(MG.coins())+' coins.')
 }
 
 /* ---- Start-up: runs once the player is signed in ---- */
@@ -432,7 +445,7 @@ async function init(){
       if(p.pending.room){
         var r=await MG.rooms.get(p.pending.room);
         if(!r){await MG.refund();$('err').textContent='Your last game was cancelled and your bet was returned.'}
-        else{cfg={mode:'room',bet:r.bet,code:r.code,sym:r.host.uid===p.uid?'X':'O'};watch(r.code)}
+        else{cfg={mode:'room',bet:r.bet,code:r.code,sym:r.host.uid===p.uid?'X':'O',free:!!p.pending.free};watch(r.code)}
       }else{
         await MG.settle('loss');
         $('err').textContent='You left your last game before it finished, so that bet was lost.'

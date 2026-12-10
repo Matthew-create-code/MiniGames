@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>
+<title>Memory - MiniGames</title>
+<meta name='theme-color' content='#2340E0'>
+<link rel='manifest' href='../../manifest.webmanifest'>
+<link rel='icon' type='image/webp' href='../../icons/icon-192.webp'>
+<link rel='apple-touch-icon' href='../../icons/apple-touch.jpg'>
+<link rel='stylesheet' href='../../shared/style.css'>
+<style>
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0 12px}
+.stat{border:2px solid rgba(247,244,236,.4);border-radius:18px;padding:8px 12px;display:flex;flex-direction:column;line-height:1.15}
+.stat small{font-weight:600;opacity:.8;font-size:.85rem}
+.stat b{font-size:1.4rem;font-variant-numeric:tabular-nums}
+.deck{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:min(100%,420px);margin:0 auto}
+.card{position:relative;aspect-ratio:1/1.1;perspective:600px;border-radius:16px}
+.card .in{position:absolute;inset:0;transition:transform .35s;transform-style:preserve-3d}
+.card.up .in,.card.done .in{transform:rotateY(180deg)}
+.card .f{position:absolute;inset:0;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:grid;place-items:center}
+.card .back{background:var(--ink);box-shadow:inset 0 0 0 3px var(--ink),inset 0 0 0 5px rgba(247,244,236,.55)}
+.card .back::after{content:'';width:34%;aspect-ratio:1;border-radius:50%;background:var(--gold);box-shadow:inset 0 0 0 .14em var(--gold-edge)}
+.card .front{background:var(--chalk);transform:rotateY(180deg);box-shadow:0 3px 0 rgba(11,16,51,.35)}
+.card.done .front{background:#DFF5EA;box-shadow:inset 0 0 0 3px var(--mint)}
+.card .front svg{width:66%;height:66%}
+.card[aria-disabled=true]{cursor:default}
+.res h2{font-size:1.9rem}
+.prize{display:flex;align-items:center;justify-content:center;gap:10px;font-size:clamp(2rem,10vw,3rem);font-weight:800;letter-spacing:-.02em;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.tier{display:inline-block;font-weight:800;border-radius:999px;padding:4px 14px;border:2px solid var(--ink);margin:0 auto}
+.t-Common{background:#fff}.t-Uncommon{background:var(--mint)}.t-Rare{background:var(--blue);color:#fff;border-color:var(--blue)}
+.t-Epic{background:#7A3FD1;color:#fff;border-color:#7A3FD1}.t-Legendary{background:var(--gold)}
+.t-Mythic{background:var(--coral);color:#fff;border-color:var(--coral)}.t-Jackpot{background:var(--ink);color:var(--gold)}
+.center{text-align:center}
+details{margin-top:14px}
+summary{font-weight:700;cursor:pointer;padding:6px 0}
+.odds td:last-child,.odds th:last-child{text-align:right}
+.odds td:first-child,.odds th:first-child{width:auto;text-align:left;background:none}
+.odds th:nth-child(2),.odds td:nth-child(2){text-align:left}
+</style></head><body><div class='wrap'>
+<div id='acct'></div>
+<a class='back' href='../../index.html'>All games</a>
+<h1>Memory</h1>
+
+<section id='intro' class='panel'>
+  <p>Flip two cards at a time and find all 8 pairs. No bet. Win and you roll a prize of 1 to 100,000,000 coins.</p>
+  <details>
+    <summary>Prize odds</summary>
+    <table class='odds' id='odds'></table>
+  </details>
+  <div class='actions'><button type='button' id='start' class='btn'>Start game</button></div>
+</section>
+
+<section id='game' hidden>
+  <div class='stats'>
+    <div class='stat'><small>Moves</small><b id='moves'>0</b></div>
+    <div class='stat'><small>Time</small><b id='time'>0:00</b></div>
+    <div class='stat'><small>Pairs</small><b id='pairs'>0 / 8</b></div>
+  </div>
+  <div id='deck' class='deck'></div>
+  <p id='live' class='note center' aria-live='polite'></p>
+  <section id='result' class='panel res center' hidden>
+    <h2>You found every pair</h2>
+    <p class='muted'>Your prize</p>
+    <p id='prize' class='prize'></p>
+    <span id='tier' class='tier'></span>
+    <p id='rsub' class='muted' style='margin-top:12px'></p>
+    <p id='rerr' class='err' role='alert'></p>
+    <div class='actions'>
+      <button type='button' id='retry' class='btn' hidden>Try saving again</button>
+      <button type='button' id='again' class='btn'>Play again</button>
+    </div>
+  </section>
+  <div class='actions' id='quitrow'><button type='button' id='quit' class='btn alt' style='color:var(--chalk)'>Give up</button></div>
+</section>
+
+<section class='panel'><h2>Leaderboard</h2><div id='lb'></div></section>
+</div>
+<script src='../../shared/firebase-config.js'></script>
+<script src='../../shared/rules.js'></script>
+<script src='../../shared/backend-local.js'></script>
+<script src='../../shared/backend-firebase.js'></script>
+<script src='../../shared/account.js'></script>
+<script src='../../shared/pwa.js'></script>
+<script>
+var GAME='memory';
+var $=function(id){return document.getElementById(id)};
+var NS='http://www.w3.org/2000/svg';
+var SHAPES=['Circle','Triangle','Square','Star','Diamond','Plus','Moon','Wave'];
+var cards=[],first=-1,lock=false,moves=0,matched=0,t0=0,clock=null,over=true,prize=null;
+
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function sv(tag,a){var e=document.createElementNS(NS,tag);for(var k in a)e.setAttribute(k,a[k]);return e}
+function rnd(n){var a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=rnd(i+1),t=a[i];a[i]=a[j];a[j]=t}return a}
+function star(){var p=[];for(var i=0;i<10;i++){var r=i%2?13:31,an=-Math.PI/2+i*Math.PI/5;p.push((50+r*Math.cos(an)).toFixed(1)+','+(52+r*Math.sin(an)).toFixed(1))}return p.join(' ')}
+function shapeSvg(i){
+  var s=sv('svg',{viewBox:'0 0 100 100','aria-hidden':'true'});
+  if(i===0)s.appendChild(sv('circle',{cx:50,cy:50,r:28,fill:'#2340E0'}));
+  if(i===1)s.appendChild(sv('path',{d:'M50 20L82 78H18Z',fill:'#FF5A4E','stroke-linejoin':'round',stroke:'#FF5A4E','stroke-width':6}));
+  if(i===2)s.appendChild(sv('rect',{x:24,y:24,width:52,height:52,rx:8,fill:'#0B1033'}));
+  if(i===3)s.appendChild(sv('polygon',{points:star(),fill:'#E0A200','stroke-linejoin':'round',stroke:'#E0A200','stroke-width':4}));
+  if(i===4)s.appendChild(sv('path',{d:'M50 16L82 50L50 84L18 50Z',fill:'#1F9C66','stroke-linejoin':'round',stroke:'#1F9C66','stroke-width':4}));
+  if(i===5)s.appendChild(sv('path',{d:'M42 18H58V42H82V58H58V82H42V58H18V42H42Z',fill:'#1A2FB5'}));
+  if(i===6)s.appendChild(sv('path',{d:'M60 20A31 31 0 1 0 60 80A25 25 0 1 1 60 20Z',fill:'#7A3FD1'}));
+  if(i===7)s.appendChild(sv('path',{d:'M14 56L32 36L50 56L68 36L86 56',fill:'none',stroke:'#FF5A4E','stroke-width':10,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  return s
+}
+function fmtTime(ms){var t=Math.floor(ms/1000);return Math.floor(t/60)+':'+(t%60<10?'0':'')+(t%60)}
+
+/* ---- Odds table ---- */
+(function(){
+  var t=$('odds'),h=el('tr');
+  ['Prize','Coins','Chance'].forEach(function(x){h.appendChild(el('th','',x))});
+  t.appendChild(h);
+  MGRules.TIERS.forEach(function(r){
+    var tr=el('tr');
+    tr.appendChild(el('td','',r.name));
+    tr.appendChild(el('td','',r.lo===r.hi?MG.fmt(r.lo):MG.fmt(r.lo)+' to '+MG.fmt(r.hi)));
+    tr.appendChild(el('td','',r.p+'%'));
+    t.appendChild(tr)
+  })
+})();
+
+/* ---- Game ---- */
+function begin(){
+  var order=shuffle([0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7]);
+  cards=order.map(function(s){return {s:s,up:false,done:false}});
+  first=-1;lock=false;moves=0;matched=0;over=false;prize=null;t0=0;
+  clearInterval(clock);clock=null;
+  $('intro').hidden=true;$('game').hidden=false;$('result').hidden=true;$('quitrow').hidden=false;$('live').textContent='';
+  draw();stats();window.scrollTo(0,0)
+}
+function stats(){
+  $('moves').textContent=moves;
+  $('pairs').textContent=matched+' / 8';
+  $('time').textContent=t0?fmtTime(Date.now()-t0):'0:00'
+}
+function draw(){
+  var d=$('deck');d.innerHTML='';
+  cards.forEach(function(c,i){
+    var b=el('button','card'+(c.up?' up':'')+(c.done?' done':''));
+    b.type='button';
+    b.setAttribute('aria-label','Card '+(i+1)+', '+((c.up||c.done)?SHAPES[c.s]+(c.done?', matched':''):'face down'));
+    if(over||lock||c.up||c.done)b.setAttribute('aria-disabled','true');
+    var inn=el('span','in'),bk=el('span','f back'),fr=el('span','f front');
+    fr.appendChild(shapeSvg(c.s));inn.appendChild(bk);inn.appendChild(fr);b.appendChild(inn);
+    b.onclick=function(){flip(i)};
+    d.appendChild(b)
+  })
+}
+function flip(i){
+  var c=cards[i];
+  if(over||lock||c.up||c.done)return;
+  if(!t0){t0=Date.now();clock=setInterval(stats,500)}
+  c.up=true;
+  if(first<0){first=i;draw();return}
+  moves++;
+  var a=cards[first];
+  if(a.s===c.s){
+    a.done=c.done=true;a.up=c.up=false;matched++;first=-1;
+    $('live').textContent=SHAPES[c.s]+' matched';
+    draw();stats();
+    if(matched===8)win();
+    return
+  }
+  lock=true;draw();stats();
+  setTimeout(function(){a.up=false;c.up=false;first=-1;lock=false;draw()},800)
+}
+function show(p){
+  $('prize').innerHTML='';
+  $('prize').appendChild(el('i','coin'));
+  $('prize').appendChild(document.createTextNode(MG.fmt(p.coins)));
+  var t=$('tier');t.textContent=p.tier==='Jackpot'?'Jackpot':p.tier;t.className='tier t-'+p.tier
+}
+async function save(){
+  $('rerr').textContent='';$('retry').hidden=true;$('again').disabled=true;
+  try{
+    await MG.award(GAME,prize.coins);
+    $('rsub').textContent='Added to your account. Balance: '+MG.fmt(MG.coins())+' coins.';
+    $('lb').redraw()
+  }catch(e){
+    $('rerr').textContent='Could not save your prize. Check your connection and try again.';
+    $('retry').hidden=false
+  }
+  $('again').disabled=false
+}
+function win(){
+  over=true;clearInterval(clock);clock=null;
+  var ms=Date.now()-t0;
+  prize=MGRules.rollPrize();
+  show(prize);
+  $('rsub').textContent='Solved in '+moves+' moves and '+fmtTime(ms)+'.';
+  $('quitrow').hidden=true;$('result').hidden=false;
+  draw();
+  try{$('result').scrollIntoView({behavior:'smooth',block:'nearest'})}catch(e){}
+  save()
+}
+$('start').onclick=begin;
+$('again').onclick=begin;
+$('retry').onclick=save;
+$('quit').onclick=function(){over=true;clearInterval(clock);clock=null;$('game').hidden=true;$('intro').hidden=false};
+
+MG.mountAccount($('acct'));
+MG.mountLeaderboard($('lb'),GAME,{prize:true});
+</script></body></html>
